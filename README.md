@@ -8,6 +8,7 @@ Common support commands for Cypress when interacting with Drupal.
 * [Requirements](#requirements)
 * [Installation](#installation)
 * [Available Commands](#available-commands)
+* [Pantheon bot protection](#pantheon-bot-protection)
 * [Issues](#issues)
 * [Maintainers](#maintainers)
 
@@ -253,40 +254,78 @@ describe('Example Test with log summary', () => {
 });
 ```
 
-## Pantheon interstitial page and Cypress tests
+## Pantheon bot protection
 
-In May 2025 [Pantheon added an Interstitial page](https://docs.pantheon.io/release-notes/2025/05/interstitial-pages) to projects that are at the Sandbox level.  Kanopi has the following work around of overwriting the `visit()` command.
+Pantheon blocks Cypress on two fronts:
 
-In `e2e.js`
+* **Sandbox interstitial.** Since [May 2025](https://docs.pantheon.io/release-notes/2025/05/interstitial-pages),
+  sandbox sites serve browsers a "hosted in a sandbox environment" page. Its Continue button sets a
+  `Deterrence-Bypass` cookie.
+* **Global CDN bot protection.** The CDN challenges headless browsers unless each request carries a
+  bot-bypass token from [terminus-gcdn-plugin](https://github.com/pantheon-systems/terminus-gcdn-plugin).
+  A site has a `current` token and a `next` one whose windows overlap.
+
+The files in `pantheon/` handle both. Tokens are sent only to the site under test, never to third-party
+hosts, and are chosen per request: `current` until five minutes before it expires, then `next`, so a run
+that crosses the expiry keeps working.
+
+### 1. Load the support file
+
+In `support/e2e.js`:
+
 ```js
-/**
- * Overwrite the visit() command to support setting headers globally.
- */
-Cypress.Commands.overwrite("visit", (originalVisit, url, options = {}) => {
-  const globalHeaders = Cypress.env('visitHeaders') || {};
+import './shrubs/pantheon/support'
+```
 
-  // Combine global and specific headers from the unique call of visit().
-  const headers = Object.assign({}, globalHeaders, options.headers);
+This sets the `Deterrence-Bypass` cookie on the site's host before each test, and sends the bot-bypass
+header when tokens are loaded (step 2). It replaces the older `visit()` overwrite with a
+`Deterrence-Bypass` visit header, which covered `cy.visit()` only.
 
-  // Call the real visit with the merged headers
-  return originalVisit(url, { ...options, headers });
+### 2. Load the tokens in `cypress.config.js`
+
+```js
+const { botBypassPlugin } = require("./cypress/support/shrubs/pantheon/botBypassPlugin");
+
+module.exports = defineConfig({
+  e2e: {
+    setupNodeEvents(on, config) {
+      return botBypassPlugin(config);
+    },
+  },
 });
 ```
-In your `cypress.config.js` you can add the following environment variable.
-```js
-env: {
-  "visitHeaders" : {
-    "Deterrence-Bypass" : "1"
-  }
-}
-```
-Now when the `visit()` command is done you dont have to worry about a cookie being set prior.
 
-If you want to set the cookie to bypass the page later you can do so with.
-```js
-cy.setCookie("Deterrence-Bypass", "1");
+`botBypassPlugin` reads the file named by `BOT_BYPASS_TOKENS_FILE` and fails the run before any spec
+starts if no token in it is usable. Without the variable it does nothing, so local runs need no tokens.
+
+### 3. Fetch the tokens in CI
+
+```bash
+terminus -n self:plugin:install pantheon-systems/terminus-gcdn-plugin:^0.5
+terminus -n gcdn:bot-bypass "$TERMINUS_SITE" --format=json > /tmp/bot-bypass-tokens.json
+export BOT_BYPASS_TOKENS_FILE=/tmp/bot-bypass-tokens.json
 ```
 
+Keep the file outside any folder CI stores as an artifact: the tokens are secrets.
+
+For tools outside Cypress, `botBypassHeader.js` prints the header to send now, and exits non-zero when no
+token is usable:
+
+```bash
+SHRUBS=tests/cypress/cypress/support/shrubs
+# "x-pantheon-bot-bypass: <token>", for curl -H
+curl -I -H "$(node $SHRUBS/pantheon/botBypassHeader.js)" "$SITE_URL"
+# {"x-pantheon-bot-bypass": "<token>"}, e.g. for the ci-tools orb's pa11y/sdtt extra-headers
+node $SHRUBS/pantheon/botBypassHeader.js --json > /tmp/bot-bypass-headers.json
+```
+
+### Tests
+
+The token selection rule has unit tests that need only Node:
+
+```bash
+node --test pantheon/*.test.js
+```
 
 ## Issues
 For issues and support, please use the issue queue at https://www.drupal.org/project/issues/shrubs?categories=All
