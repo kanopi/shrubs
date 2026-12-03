@@ -43,6 +43,24 @@ following:
 import './shrubs/commands'
 ```
 
+### Cypress 16: register the Drush task
+
+Cypress 16 removed `cy.exec()`, so on Cypress 16 `cy.drush()` runs Drush through a `drushExec` task instead. Register it in `cypress.config.js`:
+
+```js
+module.exports = defineConfig({
+  e2e: {
+    setupNodeEvents(on, config) {
+      require('./cypress/support/shrubs/plugin')(on, config);
+    },
+  },
+});
+```
+
+If you also use the [Pantheon bot protection](#pantheon-bot-protection) plugin, register the task first, then `return botBypassPlugin(config);`.
+
+Cypress 15 and earlier keep using `cy.exec()` and need no change.
+
 ### Requiring Shrubs using Composer
 
 The Shrubs repository is available via Packagist.
@@ -88,7 +106,7 @@ cy.drush('status');
 ```
 
 #### Config examples
-Set these as environment variables or in your cypress.env.json
+Set these in `cypress.env.json`, as `CYPRESS_*` environment variables or with `--env`. They are read with `cy.env()` on Cypress 15.10 and later, including Cypress 16, and with `Cypress.env()` on older versions. On Cypress 16 the command runs through the `drushExec` task (see Installation); `options` are passed through as they were to `cy.exec()` (`failOnNonZeroExit`, `timeout`, `env`, `log`).
 **Docksal**
 ```json
 {
