@@ -7,6 +7,7 @@ Common support commands for Cypress when interacting with Drupal.
 *Table of Contents*
 * [Requirements](#requirements)
 * [Installation](#installation)
+* [Upgrading to Cypress 16](#upgrading-to-cypress-16)
 * [Available Commands](#available-commands)
 * [Pantheon bot protection](#pantheon-bot-protection)
 * [Issues](#issues)
@@ -43,23 +44,39 @@ following:
 import './shrubs/commands'
 ```
 
-### Cypress 16: register the Drush task
+### Upgrading to Cypress 16
 
-Cypress 16 removed `cy.exec()`, so on Cypress 16 `cy.drush()` runs Drush through a `drushExec` task instead. Register it in `cypress.config.js`:
+Cypress 16 removed `Cypress.env()` and `cy.exec()`. Shrubs handles both, but a project moving to Cypress 16 needs these changes:
 
-```js
-module.exports = defineConfig({
-  e2e: {
-    setupNodeEvents(on, config) {
-      require('./cypress/support/shrubs/plugin')(on, config);
-    },
-  },
-});
-```
+1. **Update Shrubs** to a release with Cypress 16 support: `composer update kanopi/shrubs`.
+2. **Use Node 22 or later.** Cypress 16 requires Node `^22`, `^24` or `>=26`. Update `.nvmrc` (or wherever your project pins Node for Cypress) and the Node version your CI installs for the Cypress job.
+3. **Update Cypress** in `package.json` (for example `"cypress": "^16.5.0"`), then run `npm install` and commit the lockfile.
+4. **Register the Drush task** in `cypress.config.js`. On Cypress 16, `cy.drush()` runs Drush through a `drushExec` task instead of `cy.exec()`; without it, `cy.drush()` fails with an unknown-task error:
 
-If you also use the [Pantheon bot protection](#pantheon-bot-protection) plugin, register the task first, then `return botBypassPlugin(config);`.
+   ```js
+   module.exports = defineConfig({
+     e2e: {
+       setupNodeEvents(on, config) {
+         require('./cypress/support/shrubs/plugin')(on, config);
+       },
+     },
+   });
+   ```
 
-Cypress 15 and earlier keep using `cy.exec()` and need no change.
+   Keep any tasks you already register. If you also use the [Pantheon bot protection](#pantheon-bot-protection) plugin, register the task first, then `return botBypassPlugin(config);`:
+
+   ```js
+   setupNodeEvents(on, config) {
+     require('./cypress/support/shrubs/plugin')(on, config);
+     return botBypassPlugin(config);
+   },
+   ```
+
+5. **Check your own specs and support files** for `Cypress.env(` and `cy.exec(`, for example with `grep -rn "Cypress\.env(\|cy\.exec(" cypress/`. Replace `Cypress.env('KEY')` with `cy.env(['KEY']).then((env) => ...)`; `cy.env()` is a command, so it yields its values rather than returning them. Replace `cy.exec()` with a `cy.task()` registered in `setupNodeEvents`. Code that read `Cypress.env('logMessages')` to get `cy.logAndStore()` messages no longer sees them; use `cy.logSummary()`.
+
+Environment values need no change: `cypress.env.json`, `CYPRESS_*` variables and `--env` still work, and `cy.drush()` reads them with `cy.env()`.
+
+Cypress 15 and earlier keep using `cy.exec()` and `Cypress.env()`, and need no config change.
 
 ### Requiring Shrubs using Composer
 
@@ -106,7 +123,7 @@ cy.drush('status');
 ```
 
 #### Config examples
-Set these in `cypress.env.json`, as `CYPRESS_*` environment variables or with `--env`. They are read with `cy.env()` on Cypress 15.10 and later, including Cypress 16, and with `Cypress.env()` on older versions. On Cypress 16 the command runs through the `drushExec` task (see Installation); `options` are passed through as they were to `cy.exec()` (`failOnNonZeroExit`, `timeout`, `env`, `log`).
+Set these in `cypress.env.json`, as `CYPRESS_*` environment variables or with `--env`. They are read with `cy.env()` on Cypress 15.10 and later, including Cypress 16, and with `Cypress.env()` on older versions. On Cypress 16 the command runs through the `drushExec` task (see [Upgrading to Cypress 16](#upgrading-to-cypress-16)); `options` are passed through as they were to `cy.exec()` (`failOnNonZeroExit`, `timeout`, `env`, `log`).
 **Docksal**
 ```json
 {
