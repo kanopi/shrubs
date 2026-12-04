@@ -1,8 +1,6 @@
-Cypress.Commands.add("logAndStore", (message) => {
-  if (!Cypress.env("logMessages")) {
-    Cypress.env("logMessages", []);
-  }
+const logMessages = require('./logMessages');
 
+Cypress.Commands.add("logAndStore", (message) => {
   cy.log(message);
-  Cypress.env("logMessages").push(message);
+  logMessages.push(message);
 });
