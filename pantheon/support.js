@@ -53,7 +53,9 @@ if (baseUrl) {
       }
       return originalFn({ ...sent, followRedirect: false }).then((response) => {
         const next = follow && hops < MAX_REDIRECTS ? redirectTarget(response, options, baseUrl) : null;
-        return next ? send(next, hops + 1) : response;
+        // The response lists the request headers it sent (requestHeaders,
+        // allRequestResponses); keep the token out of anything a spec logs.
+        return next ? send(next, hops + 1) : redactDeep(response, tokens);
       });
     };
 
