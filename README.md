@@ -312,9 +312,12 @@ In `support/e2e.js`:
 import './shrubs/pantheon/support'
 ```
 
-This sets the `Deterrence-Bypass` cookie on the site's host before each test, and sends the bot-bypass
-header when tokens are loaded (step 2). It replaces the older `visit()` overwrite with a
-`Deterrence-Bypass` visit header, which covered `cy.visit()` only.
+This sets the `Deterrence-Bypass` cookie on the site's host before each test, in a spec's own
+`before()` hooks and on any `cy.visit()` between tests, and sends the bot-bypass header when tokens
+are loaded (step 2): on page loads, assets and XHRs through `cy.intercept()`, and on `cy.request()`
+calls to the site's host, which `cy.intercept()` never sees. If a `cy.request()` fails, the token is
+replaced with `REDACTED` in the error, so it stays out of CI logs and reports. It replaces the older
+`visit()` overwrite with a `Deterrence-Bypass` visit header, which covered `cy.visit()` only.
 
 ### 2. Load the tokens in `cypress.config.js`
 
@@ -356,7 +359,7 @@ node $SHRUBS/pantheon/botBypassHeader.js --json > /tmp/bot-bypass-headers.json
 
 ### Tests
 
-The token selection rule has unit tests that need only Node:
+The token selection and `cy.request()` rules have unit tests that need only Node:
 
 ```bash
 node --test pantheon/*.test.js
